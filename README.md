@@ -16,50 +16,14 @@ safety.
 
 System overview
 Main components
-  Component                           Role
-  STM32 firmware (STM32side.c)      Reads the rain and ultrasonic
-distance sensors, communicates over
-CAN through an MCP2515, receives
-throttle commands, and generates
-PWM output
+  | Component | Role |
+  |---|---|
+  | STM32 firmware (STM32side.c) | Reads the rain and ultrasonic distance sensors, communicates over CAN through an MCP2515, receives throttle commands, and generates PWM output |
+  | Raspberry Pi integration (GLC.py) | Bridges the DualSense controller, CAN bus, local audio/haptic feedback, and hingsBoard MQTT |
+  | Driver dashboard (GLD.py) | Displays throttle, rain, front distance, proximity status, CAN connection status, and cloud crash alerts |
+  | ThingsBoard | Receives vehicle telemetry and sends the shared cloud_crash_alert attribute to the Raspberry Pi High-level data flow |
+              
+The dashboard reads CAN telemetry independently and receives cloud crash alerts over UDP. The Raspberry Pi integration process is responsible for forwarding the cloud alert to the dashboard.
 
-  Raspberry Pi integration (GLC.py) Bridges the DualSense controller,
-CAN bus, local audio/haptic
-feedback, and ThingsBoard MQTT
+<img width="1908" height="814" alt="image" src="https://github.com/user-attachments/assets/93c585dc-82f0-4bb4-9d33-1db881752119" />
 
-  Driver dashboard (GLD.py)         Displays throttle, rain, front
-distance, proximity status, CAN
-connection status, and cloud crash
-alerts
-ThingsBoard                         Receives vehicle telemetry and
-sends the shared
-cloud_crash_alert attribute to
-the Raspberry Pi
-High-level data flow
-                 ┌──────────────────────────┐
-                 │       STM32 board        │
-                 │                          │
-                 │ Rain sensor              │
-                 │ HC-SR04 distance sensor  │
-                 │ MCP2515 CAN controller   │
-                 └────────────┬─────────────┘
-                              │ CAN
-                              ▼
-┌────────────────────────────────────────────────────────────┐
-│                       Raspberry Pi                         │
-│                                                            │
-│  DualSense ── throttle command ──► CAN ──► STM32           │
-│                                                            │
-│  CAN telemetry ──► rain / distance processing              │
-│        │                         │                         │
-│        │                         ├──► local audio + haptic │
-│        │                         │                         │
-│        ├──► PySide6 dashboard    └──► ThingsBoard MQTT     │
-│        │                              ▲                    │
-│        └──────────────────────────────┘                    │
-│                                                            │
-│  ThingsBoard crash attribute ──► UDP ──► dashboard        │
-└────────────────────────────────────────────────────────────┘
-The dashboard reads CAN telemetry independently and receives cloud crash
-alerts over UDP. The Raspberry Pi integration process is responsible for
-forwarding the cloud alert to the dashboard.
