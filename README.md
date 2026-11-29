@@ -45,3 +45,15 @@ The source code establishes the following hardware interfaces:
 - A USB-connected Sony DualSense controller with built-in speaker.
 - A speaker/audio output available to the Raspberry Pi.
 - A motor or motor-driver input driven by PWM from STM32 TIM3 channel 2 on PC7.
+
+<img width="2317" height="1236" alt="image" src="https://github.com/user-attachments/assets/07996886-5ebb-4c92-b4b8-6d9fecfe2e20" />
+<img width="2320" height="1284" alt="image" src="https://github.com/user-attachments/assets/ac9d25b6-5820-4a99-9119-f94f1bd5a0e7" />
+
+
+https://github.com/user-attachments/assets/5cdf6c11-e7ea-4a32-968d-4cc4a0cc6789
+
+## Cloud dashboard
+<img width="2487" height="1432" alt="image" src="https://github.com/user-attachments/assets/952be53a-b602-4f42-949d-b174ca9542e6" />
+<img width="2815" height="1438" alt="image" src="https://github.com/user-attachments/assets/b71fc453-057e-4cd5-85e9-37a31ef1fc3e" />
+
+
