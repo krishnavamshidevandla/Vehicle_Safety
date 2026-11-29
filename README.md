@@ -23,7 +23,8 @@ Vehicle A detects rain --> Gas Pedal/Throttle will increase its stiffness to pre
 Vehicle B detects IMU shake --> wait for several seconds --> speaker will ask driver "Are you OK?" --> if no response from the driver --> send alert to Cloud platform (Thingsboard) via MQTT --> Vehicle A receives the rain alert at its local dashboard
 
 System overview
-Main components
+
+Main components (Vehicle A)
   | Component | Role |
   |---|---|
   | STM32 firmware (STM32side.c) | Reads the rain and ultrasonic distance sensors, communicates over CAN through an MCP2515, receives throttle commands, and generates PWM output for variable speed control |
