@@ -1446,11 +1446,36 @@ int main(void)
       /* Update LCD according to current crash state */
       if (crash_state == STATE_DRIVER_ALERT)
       {
+          uint32_t elapsed =
+              HAL_GetTick() - crash_alert_start_tick;
+
+          uint32_t remaining = 0U;
+
+          if (elapsed < DRIVER_RESPONSE_TIMEOUT_MS)
+          {
+              remaining =
+                  (DRIVER_RESPONSE_TIMEOUT_MS - elapsed + 999U) / 1000U;
+          }
+
+          char line[17];
+
           LCD_Command(0x80);
           LCD_Print("POTENTIAL CRASH ");
 
           LCD_Command(0xC0);
-          LCD_Print("Press SWT1      ");
+
+          snprintf(line, sizeof(line), "Wait: %2lu sec   ",
+                   (unsigned long)remaining);
+
+          LCD_Print(line);
+      }
+      else if (crash_state == STATE_CRASH_CONFIRMED)
+      {
+          LCD_Command(0x80);
+          LCD_Print("CRASH CONFIRMED ");
+
+          LCD_Command(0xC0);
+          LCD_Print("Sending MQTT... ");
       }
       else if (crash_state == STATE_MONITORING)
       {
