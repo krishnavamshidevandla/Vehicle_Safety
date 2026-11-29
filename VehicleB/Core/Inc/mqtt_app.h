@@ -19,4 +19,11 @@ extern volatile MQTT_AppStatus mqtt_app_status;
 uint8_t MQTT_App_PublishTest(void);
 uint8_t MQTT_App_Publish(const char *payload);
 
+/*
+ * Latest value of the ThingsBoard shared attribute "cloud_rain_alert"
+ * (0 = false / not received yet, 1 = true).
+ */
+extern volatile uint8_t cloud_rain_alert;
+uint8_t MQTT_App_GetRainAlert(void);
+
 #endif
