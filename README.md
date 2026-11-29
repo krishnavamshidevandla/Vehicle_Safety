@@ -80,4 +80,7 @@ https://github.com/user-attachments/assets/5cdf6c11-e7ea-4a32-968d-4cc4a0cc6789
 <img width="2487" height="1432" alt="image" src="https://github.com/user-attachments/assets/952be53a-b602-4f42-949d-b174ca9542e6" />
 <img width="2815" height="1438" alt="image" src="https://github.com/user-attachments/assets/b71fc453-057e-4cd5-85e9-37a31ef1fc3e" />
 
+## Local Dashboard Vehicle B
+
+
 
