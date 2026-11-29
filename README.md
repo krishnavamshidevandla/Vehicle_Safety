@@ -1,4 +1,4 @@
-# Vehicle_Safety
+# Connected Vehicle Safety
 
 This is a connected-vehicle demonstrator developed for the
 GlobalLogic project. It combines sensor acquisition on an STM32
