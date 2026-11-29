@@ -140,6 +140,14 @@ static volatile uint8_t audio_last_half = 0U;
 
 static uint32_t last_crash_publish_tick = 0U;
 
+/* LCD refresh helpers: the HD44780 driver is slow, so only redraw on change */
+static uint32_t last_lcd_countdown_second = UINT32_MAX;
+static uint8_t  lcd_confirmed_drawn = 0U;
+static uint8_t  last_rain_shown = 0xFFU;
+
+/* Ethernet link check timer */
+static uint32_t last_link_check_tick = 0U;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -166,6 +174,8 @@ static void Audio_Stop(void);
 static void Audio_FillBuffer(uint16_t *buffer, uint32_t length);
 static void Dashboard_SendEvent(const char *event);
 static void Crash_StateMachine_Process(uint8_t new_sensor_sample);
+static void Servo_StartCrashMotion(void);
+static void Servo_Update(void);
 
 /* USER CODE END PFP */
 
@@ -348,6 +358,7 @@ static void Crash_StateMachine_Process(uint8_t new_sensor_sample)
 
             crash_alert_start_tick = now;
             last_audio_tick = 0U;
+            last_lcd_countdown_second = UINT32_MAX;
 
             crash_state = STATE_DRIVER_ALERT;
 
@@ -408,6 +419,9 @@ static void Crash_StateMachine_Process(uint8_t new_sensor_sample)
                         "\"vehicle\":\"VehicleB\"}") == 1)
                 {
                     Dashboard_SendEvent("CRASH_CONFIRMED");
+
+                    /* Start servo movement once for this confirmed crash */
+                    Servo_StartCrashMotion();
 
                     crash_detection_count = 0U;
                     crash_state = STATE_MONITORING;
@@ -603,6 +617,129 @@ static void Servo_HoldPosition(uint16_t pulse_us, uint16_t frames)
     for (uint16_t i = 0; i < frames; i++)
     {
         Servo_SetPulse(pulse_us);
+    }
+}
+
+/*
+ * Non-blocking servo crash motion.
+ *
+ * Servo_Update() is called on every pass of the main loop. It sends ONE servo
+ * frame every 20 ms. The pulse itself (1.0 to 2.0 ms) is timed with the DWT
+ * cycle counter so its width is accurate; the rest of the 20 ms frame is left
+ * to the main loop, so MQTT/lwIP keep running while the servo moves.
+ *
+ * Motion: centre -> max -> min -> centre, then a few settling frames, then the
+ * signal line stays low (idle).
+ */
+typedef enum
+{
+    SERVO_PHASE_IDLE = 0,
+    SERVO_PHASE_UP,
+    SERVO_PHASE_DOWN,
+    SERVO_PHASE_RETURN,
+    SERVO_PHASE_SETTLE
+} ServoPhase;
+
+#define SERVO_STEP_US          25U
+#define SERVO_SETTLE_FRAMES    10U
+
+static ServoPhase servo_phase = SERVO_PHASE_IDLE;
+static uint16_t   servo_pulse_us = SERVO_CENTER_US;
+static uint32_t   servo_last_frame_tick = 0U;
+static uint8_t    servo_settle_frames = 0U;
+
+static void Servo_StartCrashMotion(void)
+{
+    /* Ignore a second request while a motion is already running */
+    if (servo_phase != SERVO_PHASE_IDLE)
+    {
+        return;
+    }
+
+    servo_pulse_us = SERVO_CENTER_US;
+    servo_phase = SERVO_PHASE_UP;
+
+    /* Make the first frame due immediately */
+    servo_last_frame_tick =
+        HAL_GetTick() - (SERVO_FRAME_US / 1000U);
+}
+
+static void Servo_Update(void)
+{
+    if (servo_phase == SERVO_PHASE_IDLE)
+    {
+        return;
+    }
+
+    uint32_t now = HAL_GetTick();
+
+    if ((uint32_t)(now - servo_last_frame_tick) < (SERVO_FRAME_US / 1000U))
+    {
+        return;
+    }
+
+    servo_last_frame_tick = now;
+
+    /* One servo pulse (blocks for at most 2 ms) */
+    HAL_GPIO_WritePin(SERVO_GPIO_PORT, SERVO_GPIO_PIN, GPIO_PIN_SET);
+    Servo_DelayUs(servo_pulse_us);
+    HAL_GPIO_WritePin(SERVO_GPIO_PORT, SERVO_GPIO_PIN, GPIO_PIN_RESET);
+
+    /* Choose the pulse width for the next frame */
+    switch (servo_phase)
+    {
+        case SERVO_PHASE_UP:
+            if ((servo_pulse_us + SERVO_STEP_US) >= SERVO_MAX_PULSE_US)
+            {
+                servo_pulse_us = SERVO_MAX_PULSE_US;
+                servo_phase = SERVO_PHASE_DOWN;
+            }
+            else
+            {
+                servo_pulse_us += SERVO_STEP_US;
+            }
+            break;
+
+        case SERVO_PHASE_DOWN:
+            if (servo_pulse_us <= (SERVO_MIN_PULSE_US + SERVO_STEP_US))
+            {
+                servo_pulse_us = SERVO_MIN_PULSE_US;
+                servo_phase = SERVO_PHASE_RETURN;
+            }
+            else
+            {
+                servo_pulse_us -= SERVO_STEP_US;
+            }
+            break;
+
+        case SERVO_PHASE_RETURN:
+            if ((servo_pulse_us + SERVO_STEP_US) >= SERVO_CENTER_US)
+            {
+                servo_pulse_us = SERVO_CENTER_US;
+                servo_settle_frames = SERVO_SETTLE_FRAMES;
+                servo_phase = SERVO_PHASE_SETTLE;
+            }
+            else
+            {
+                servo_pulse_us += SERVO_STEP_US;
+            }
+            break;
+
+        case SERVO_PHASE_SETTLE:
+            if (servo_settle_frames > 0U)
+            {
+                servo_settle_frames--;
+            }
+
+            if (servo_settle_frames == 0U)
+            {
+                servo_phase = SERVO_PHASE_IDLE;   /* ready for the next crash */
+            }
+            break;
+
+        default:
+            servo_phase = SERVO_PHASE_IDLE;
+            break;
     }
 }
 
@@ -1400,16 +1537,26 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-      /* Keep Ethernet and network services running */
+      uint32_t current_tick = HAL_GetTick();
+
+      /* Keep Ethernet, lwIP and MQTT running.
+       * MQTT_App_Process() also keeps the cloud_rain_alert listener alive. */
       MX_LWIP_Process();
 
       MQTT_App_Process();
 
-      ethernet_link_check_state(netif_default);
+      /* Servo crash motion (one 20 ms frame at a time, non-blocking) */
+      Servo_Update();
 
-      MX_USB_HOST_Process();
+      /* Ethernet link state, twice a second */
+      if ((netif_default != NULL) &&
+          ((uint32_t)(current_tick - last_link_check_tick) >= 500U))
+      {
+          last_link_check_tick = current_tick;
+          ethernet_link_check_state(netif_default);
+      }
 
-      uint32_t current_tick = HAL_GetTick();
+//      MX_USB_HOST_Process();
       uint8_t new_sensor_sample = 0U;
 
       /* Sensor sampling every 50 ms */
@@ -1443,9 +1590,18 @@ int main(void)
           audio_finished = 0U;
       }
 
-      /* Update LCD according to current crash state */
+      /* Update LCD according to current crash state.
+       * The HD44780 driver needs about 4 ms per character, so the screen is
+       * redrawn only when its content changes. */
+      if (crash_state != STATE_CRASH_CONFIRMED)
+      {
+          lcd_confirmed_drawn = 0U;
+      }
+
       if (crash_state == STATE_DRIVER_ALERT)
       {
+          last_rain_shown = 0xFFU;    /* redraw the idle screen afterwards */
+
           uint32_t elapsed =
               HAL_GetTick() - crash_alert_start_tick;
 
@@ -1457,29 +1613,57 @@ int main(void)
                   (DRIVER_RESPONSE_TIMEOUT_MS - elapsed + 999U) / 1000U;
           }
 
-          char line[17];
+          /* Redraw only when the displayed second changes */
+          if (remaining != last_lcd_countdown_second)
+          {
+              last_lcd_countdown_second = remaining;
 
-          LCD_Command(0x80);
-          LCD_Print("POTENTIAL CRASH ");
+              char line[17];
 
-          LCD_Command(0xC0);
+              LCD_Command(0x80);
+              LCD_Print("POTENTIAL CRASH ");
 
-          snprintf(line, sizeof(line), "Wait: %2lu sec   ",
-                   (unsigned long)remaining);
+              LCD_Command(0xC0);
 
-          LCD_Print(line);
+              snprintf(line, sizeof(line), "Wait: %2lu sec   ",
+                       (unsigned long)remaining);
+
+              LCD_Print(line);
+          }
       }
       else if (crash_state == STATE_CRASH_CONFIRMED)
       {
-          LCD_Command(0x80);
-          LCD_Print("CRASH CONFIRMED ");
+          last_rain_shown = 0xFFU;
 
-          LCD_Command(0xC0);
-          LCD_Print("Sending MQTT... ");
+          if (!lcd_confirmed_drawn)
+          {
+              lcd_confirmed_drawn = 1U;
+
+              LCD_Command(0x80);
+              LCD_Print("CRASH CONFIRMED ");
+
+              LCD_Command(0xC0);
+              LCD_Print("Sending MQTT... ");
+          }
       }
       else if (crash_state == STATE_MONITORING)
       {
-          LCD_DisplayMQTTStatus();
+          /* Idle screen: show the cloud_rain_alert shared attribute.
+           * TODO: start/stop the TinyRad distance measurement here when
+           * rain_alert changes (the TinyRad driver is not part of this file). */
+          uint8_t rain_alert = MQTT_App_GetRainAlert();
+
+          if (rain_alert != last_rain_shown)
+          {
+              last_rain_shown = rain_alert;
+
+              LCD_Command(0x80);
+              LCD_Print(rain_alert ? "RAIN ALERT: ON  "
+                                   : "RAIN ALERT: OFF ");
+
+              LCD_Command(0xC0);
+              LCD_Print("Monitoring...   ");
+          }
       }
   }
     /* USER CODE END WHILE */
@@ -1842,4 +2026,4 @@ void assert_failed(uint8_t *file, uint32_t line)
      ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
   /* USER CODE END 6 */
 }
-#endif /* USE_FULL_ASSERT */
+#endif /* USE_FULL_ASSERT */ m
