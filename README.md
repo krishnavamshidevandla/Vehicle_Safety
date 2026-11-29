@@ -16,13 +16,13 @@ safety.
 
 <img width="2193" height="734" alt="image" src="https://github.com/user-attachments/assets/ee2b213b-3fe6-44d6-b044-54b54d0796a6" />
 
-High Level System Flow
+## High Level System Flow
 
 Vehicle A detects rain --> Gas Pedal/Throttle will increase its stiffness to prevent driver speeding up (represented by DualSense controller) --> send rain alert to Cloud platform (Thingsboard) via MQTT --> Vehicle B receives the rain alert at its local dashboard
 
 Vehicle B detects IMU shake --> wait for several seconds --> speaker will ask driver "Are you OK?" --> if no response from the driver --> send alert to Cloud platform (Thingsboard) via MQTT --> Vehicle A receives the rain alert at its local dashboard
 
-System overview
+## System overview
 
 Main components (Vehicle A)
   | Component | Role |
